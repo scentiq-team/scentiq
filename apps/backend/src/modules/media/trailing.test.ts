@@ -83,6 +83,59 @@ describe('where an image ends', () => {
     const image = await animatedWebp(480, 100);
     expect(findWebpEnd(image)).toBe(image.length);
   });
+  it.each([
+    ['a missing JPEG marker prefix', [0xff, 0xd8, 0x00]],
+    ['a JPEG ending after a marker prefix', [0xff, 0xd8, 0xff]],
+    ['a truncated JPEG segment length', [0xff, 0xd8, 0xff, 0xe0, 0x00]],
+    ['a JPEG segment with an invalid short length', [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01]],
+  ])('rejects %s', (_label, bytes) => {
+    expect(findJpegEnd(Uint8Array.from(bytes))).toBeUndefined();
+  });
+
+  it('skips JPEG markers that do not carry a length', () => {
+    const bytes = Uint8Array.from([
+      0xff, 0xd8,
+      0xff, 0x01,
+      0xff, 0xd0,
+      0xff, 0xd8,
+      0xff, 0xd9,
+    ]);
+
+    expect(findJpegEnd(bytes)).toBe(bytes.length);
+  });
+
+  it('handles escaped bytes, restart markers and fill bytes in JPEG scan data', () => {
+    const bytes = Uint8Array.from([
+      0xff, 0xd8,
+      0xff, 0xda, 0x00, 0x02,
+      0xff, 0x00,
+      0x11,
+      0xff, 0xd0,
+      0x22,
+      0xff, 0xff, 0xd9,
+    ]);
+
+    expect(findJpegEnd(bytes)).toBe(bytes.length);
+  });
+
+  it('rejects a JPEG scan ending with an incomplete marker', () => {
+    const bytes = Uint8Array.from([
+      0xff, 0xd8,
+      0xff, 0xda, 0x00, 0x02,
+      0xff,
+    ]);
+
+    expect(findJpegEnd(bytes)).toBeUndefined();
+  });
+
+  it('rejects a PNG chunk whose declared length exceeds the available bytes', () => {
+    const bytes = new Uint8Array(20);
+    bytes.set([0x00, 0x00, 0x00, 0x01], 8);
+    bytes.set(text('IDAT'), 12);
+
+    expect(readPngStructure(bytes).end).toBeUndefined();
+  });
+
 });
 
 describe('trailingDataLooksForeign', () => {

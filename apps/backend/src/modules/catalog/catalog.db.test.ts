@@ -20,6 +20,7 @@ import {
   addVariant,
   archiveProduct,
   archiveVariant,
+  assertProductsStayValid, //larat
   CatalogError,
   createBrand,
   createCategory,
@@ -314,7 +315,24 @@ describeDb('catalog services', () => {
       expect((await updateBrand(db(), SYSTEM, brand.id, {})).id).toBe(brand.id);
       expect(await auditOf('brand.updated', brand.id)).toHaveLength(before.length);
     });
+    it('updates optional brand details, including clearing the logo', async () => {
+      const brand = await createBrand(db(), SYSTEM, {
+        nameAr: 'علامة',
+        nameEn: 'Optional Details',
+      });
 
+      const updated = await updateBrand(db(), SYSTEM, brand.id, {
+        storyEn: 'A story about the brand.',
+        countryCode: 'FR',
+        logoMediaId: null,
+      });
+
+      expect(updated).toMatchObject({
+        storyEn: 'A story about the brand.',
+        countryCode: 'FR',
+        logoMediaId: null,
+      });
+    });
     it('writes an audit row naming what changed', async () => {
       const brand = await createBrand(db(), STAFF, { nameAr: 'ك', nameEn: 'Audited Brand' });
       await updateBrand(db(), STAFF, brand.id, { storyAr: 'قصة', slug: 'audited' });
@@ -354,6 +372,75 @@ describeDb('catalog services', () => {
       expect(error.reason).toBe('parent_category_not_found');
     });
 
+    it('refuses an archived parent category', async () => {
+      const parent = await createCategory(db(), SYSTEM, {
+        nameAr: 'أب',
+        nameEn: 'Archived Parent',
+      });
+
+      await raw.query('update categories set archived_at = now() where id = $1', [parent.id]);
+
+      const error = await refusal(
+        createCategory(db(), SYSTEM, {
+          nameAr: 'فرعي',
+          nameEn: 'Child Category',
+          parentId: parent.id,
+        }),
+      );
+
+      expect(error.kind).toBe('invalid');
+      expect(error.reason).toBe('parent_category_archived');
+    });
+    it('returns the current category when the update patch is empty', async () => {
+      const category = await createCategory(db(), SYSTEM, {
+        nameAr: 'تصنيف',
+        nameEn: 'Unchanged Category',
+      });
+
+      const updated = await updateCategory(db(), SYSTEM, category.id, {});
+
+      expect(updated).toEqual(category);
+    });
+    it('allows moving a category under an existing parent', async () => {
+      const parent = await createCategory(db(), SYSTEM, {
+        nameAr: 'رئيسي',
+        nameEn: 'Parent Category',
+      });
+
+      const child = await createCategory(db(), SYSTEM, {
+        nameAr: 'فرعي',
+        nameEn: 'Child Category',
+      });
+
+      const updated = await updateCategory(db(), SYSTEM, child.id, {
+        parentId: parent.id,
+      });
+
+      expect(updated.parentId).toBe(parent.id);
+    });
+    it('refuses to update a category that does not exist', async () => {
+      const error = await refusal(
+        updateCategory(db(), SYSTEM, '00000000-0000-4000-8000-000000000000', {
+          nameEn: 'Missing Category',
+        }),
+      );
+
+      expect(error.kind).toBe('not_found');
+      expect(error.reason).toBe('category_not_found');
+    });
+    it('allows setting category sort order to zero', async () => {
+      const category = await createCategory(db(), SYSTEM, {
+        nameAr: 'تصنيف',
+        nameEn: 'Sort Order Test',
+        sortOrder: 5,
+      });
+
+      const updated = await updateCategory(db(), SYSTEM, category.id, {
+        sortOrder: 0,
+      });
+
+      expect(updated.sortOrder).toBe(0);
+    }); //larat
     it('a rename refreshes the documents of its products and a slug change redirects', async () => {
       const category = await createCategory(db(), SYSTEM, { nameAr: 'بخور', nameEn: 'Incense' });
       const product = await createProduct(db(), SYSTEM, {
@@ -419,6 +506,65 @@ describeDb('catalog services', () => {
       const doc = await searchDocumentOf(product.id);
       expect(doc).toContain('برد');
       expect(doc).not.toContain('شتاء');
+    });
+    it('uses the fallback slug when the English name has no slug characters', async () => {
+      const tag = await createTag(db(), SYSTEM, {
+        type: 'mood',
+        nameAr: 'اختبار',
+        nameEn: '!!!',
+      });
+
+      expect(tag.slug).toBe('tag');
+    });
+    it('rejects renaming a tag that does not exist', async () => {
+      const error = await refusal(
+        renameTag(db(), SYSTEM, '00000000-0000-4000-8000-000000000000', {
+          nameEn: 'Updated',
+        }),
+      );
+
+      expect(error.kind).toBe('not_found');
+      expect(error.reason).toBe('tag_not_found');
+    });
+
+    it('returns the current tag when the rename patch is empty', async () => {
+      const tag = await createTag(db(), SYSTEM, {
+        type: 'season',
+        nameAr: 'شتاء',
+        nameEn: 'Empty patch tag',
+      });
+
+      const result = await renameTag(db(), SYSTEM, tag.id, {});
+
+      expect(result).toEqual(tag);
+    });
+
+    it('renames a tag using only its Arabic name', async () => {
+      const tag = await createTag(db(), SYSTEM, {
+        type: 'season',
+        nameAr: 'شتاء',
+        nameEn: 'Arabic Rename Tag',
+      });
+
+      const result = await renameTag(db(), SYSTEM, tag.id, { nameAr: 'برد' });
+
+      expect(result.nameAr).toBe('برد');
+      expect(result.nameEn).toBe('Arabic Rename Tag');
+      expect(result.slug).toBe(tag.slug);
+    });
+
+    it('renames a tag using only its English name', async () => {
+      const tag = await createTag(db(), SYSTEM, {
+        type: 'season',
+        nameAr: 'شتاء',
+        nameEn: 'English Rename Tag',
+      });
+
+      const result = await renameTag(db(), SYSTEM, tag.id, { nameEn: 'Cold' });
+
+      expect(result.nameAr).toBe('شتاء');
+      expect(result.nameEn).toBe('Cold');
+      expect(result.slug).toBe(tag.slug);
     });
   });
 
@@ -546,7 +692,18 @@ describeDb('catalog services', () => {
         changed: expect.arrayContaining(['nameEn', 'intensity']),
       });
     });
+    it('returns the current product when nothing changes', async () => {
+      const product = await buildProduct();
 
+      const updated = await updateProduct(db(), SYSTEM, product.id, {});
+
+      expect(updated).toMatchObject({
+        id: product.id,
+        nameEn: product.nameEn,
+        status: product.status,
+        slug: product.slug,
+      });
+    });
     it('refreshes the search document when the name or the category changes', async () => {
       const product = await buildProduct();
       const other = await createCategory(db(), SYSTEM, { nameAr: 'أطقم', nameEn: 'Gift Sets' });
@@ -901,6 +1058,19 @@ describeDb('catalog services', () => {
 
     // Every required piece, one at a time. The service names the piece, and the database refuses the
     // same change when the service is bypassed: the checklist and the database agree both ways.
+    it('rejects completion lookup for a product that does not exist', async () => {
+      const error = await refusal(
+        getProductCompletion(db(), '00000000-0000-4000-8000-000000000000'),
+      );
+
+      expect(error.kind).toBe('not_found');
+      expect(error.reason).toBe('product_not_found');
+    }); //larat
+
+    it('skips published-product validation when the product list is empty', async () => {
+      await expect(assertProductsStayValid(db(), [])).resolves.toBeUndefined();
+    }); //larat
+
     const omissions: Exclude<RequiredKey, 'name_ar' | 'brand'>[] = [
       'category',
       'primary_family',
