@@ -16,6 +16,7 @@
     "lint": "biome check . && node scripts/check-boundaries.mjs",
     "format": "biome format --write .",
     "test": "pnpm --filter @scentiq/shared build && pnpm -r test",
+    "test:coverage": "pnpm --filter @scentiq/shared build && pnpm --filter @scentiq/backend test:coverage",
     "test:e2e": "pnpm --filter @scentiq/shared build && pnpm --filter @scentiq/backend build && pnpm --filter @scentiq/frontend test:e2e",
     "clean": "node scripts/clean.mjs",
     "check:bundle": "node scripts/check-production-bundle.mjs",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
+    "@vitest/coverage-v8": "5.0.4",
     "typescript": "^7.0.2"
   }
 }
