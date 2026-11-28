@@ -72,7 +72,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-            # Runs every test against PostgreSQL and enforces backend coverage.
+      # Runs every test (including *.db.test.ts against PostgreSQL 18) and enforces backend coverage.
       - run: pnpm test:coverage
       - name: Migrations match the schema (fails if a schema change has no migration)
         run: |

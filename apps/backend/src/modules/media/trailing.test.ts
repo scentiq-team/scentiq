@@ -93,37 +93,21 @@ describe('where an image ends', () => {
   });
 
   it('skips JPEG markers that do not carry a length', () => {
-    const bytes = Uint8Array.from([
-      0xff, 0xd8,
-      0xff, 0x01,
-      0xff, 0xd0,
-      0xff, 0xd8,
-      0xff, 0xd9,
-    ]);
+    const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x01, 0xff, 0xd0, 0xff, 0xd8, 0xff, 0xd9]);
 
     expect(findJpegEnd(bytes)).toBe(bytes.length);
   });
 
   it('handles escaped bytes, restart markers and fill bytes in JPEG scan data', () => {
     const bytes = Uint8Array.from([
-      0xff, 0xd8,
-      0xff, 0xda, 0x00, 0x02,
-      0xff, 0x00,
-      0x11,
-      0xff, 0xd0,
-      0x22,
-      0xff, 0xff, 0xd9,
+      0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0xff, 0x00, 0x11, 0xff, 0xd0, 0x22, 0xff, 0xff, 0xd9,
     ]);
 
     expect(findJpegEnd(bytes)).toBe(bytes.length);
   });
 
   it('rejects a JPEG scan ending with an incomplete marker', () => {
-    const bytes = Uint8Array.from([
-      0xff, 0xd8,
-      0xff, 0xda, 0x00, 0x02,
-      0xff,
-    ]);
+    const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0xff]);
 
     expect(findJpegEnd(bytes)).toBeUndefined();
   });
@@ -135,7 +119,6 @@ describe('where an image ends', () => {
 
     expect(readPngStructure(bytes).end).toBeUndefined();
   });
-
 });
 
 describe('trailingDataLooksForeign', () => {

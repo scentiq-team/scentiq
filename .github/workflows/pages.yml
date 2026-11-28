@@ -3,6 +3,7 @@ name: Deploy GitHub Pages
 on:
   push:
     branches:
+      - main
       - step-3/catalog
   workflow_dispatch:
 
@@ -42,6 +43,11 @@ jobs:
         run: pnpm --filter @scentiq/frontend build
         env:
           GITHUB_PAGES: "true"
+
+      # GitHub Pages has no server-side routing: opening or refreshing /scentiq/some/page would show
+      # GitHub's 404. Serving the app shell as 404.html lets the React router handle those addresses.
+      - name: Make deep links work on Pages
+        run: cp apps/frontend/dist/index.html apps/frontend/dist/404.html
 
       - uses: actions/configure-pages@v5
 
